@@ -1,0 +1,57 @@
+ Thought for 3m 22s (Constructing UI Components)
+● Edited 32 files (README.md, .env.example, .gitignore, +29) (ctrl+o to expand)
+
+  I have created the Monarch Money + Gemini Household Budget Analyst MVP project in /home/user/Documents/GitRepos/monarch_app.
+  ──────
+  ### Created Project Structure
+  #### Root & Deployment Configuration
+  • ~/Documents/GitRepos/monarch_app/README.md — Setup, environment configuration, and local/Docker launch instructions.
+  • ~/Documents/GitRepos/monarch_app/.env.example — Template for GEMINI_API_KEY, ALLOWED_EMAILS, MONARCH_SESSION_TOKEN, and Google OAuth credentials.
+  • ~/Documents/GitRepos/monarch_app/docker-compose.yml — Orchestrates the FastAPI backend (with persistent SQLite/PostgreSQL storage) and Next.js frontend.
+  • ~/Documents/GitRepos/monarch_app/.gitignore — Keeps secrets, .env files, local databases, and build artifacts out of version control.
+
+  #### Python FastAPI Backend (/backend)
+
+  • ~/Documents/GitRepos/monarch_app/backend/app/main.py — FastAPI REST endpoints for shared threads, Gemini message turns, pinned household action items, editable household context/presets, manual cache refresh, and 2-email allowlist
+  enforcement.
+  • ~/Documents/GitRepos/monarch_app/backend/app/monarch_mcp.py — Strictly read-only Monarch MCP bridge (READ_ONLY_TOOL_ALLOWLIST) with a 10-minute TTLCache, manual cache invalidation (POST /api/monarch/refresh), live MCP stdio client,
+  and built-in demo financial fixtures when MONARCH_MCP_ENABLED=false.
+  • ~/Documents/GitRepos/monarch_app/backend/app/gemini_service.py — Multi-turn google-genai SDK integration that injects the shared Household Financial Context, speaker attribution, and read-only Monarch MCP tool declarations.
+  • ~/Documents/GitRepos/monarch_app/backend/app/database.py & ~/Documents/GitRepos/monarch_app/backend/app/schemas.py — SQLAlchemy models (HouseholdSetting, Thread, Message, PinnedItem) and Pydantic schemas, seeded with your default
+  household context and the 4 one-click preset prompts.
+  • ~/Documents/GitRepos/monarch_app/backend/app/config.py, ~/Documents/GitRepos/monarch_app/backend/requirements.txt, ~/Documents/GitRepos/monarch_app/backend/Dockerfile
+  • ~/Documents/GitRepos/monarch_app/backend/tests/test_api.py — Pytest suite verifying the read-only guardrail, TTL cache & refresh endpoint, 2-email household allowlist, shared threads, and pinned action board workflow.
+
+  #### Next.js + TypeScript + Tailwind + NextAuth Frontend (/frontend)
+
+  • ~/Documents/GitRepos/monarch_app/frontend/src/app/page.tsx — Main 3-column responsive household workspace (Shared Check-In Threads, One-Click Presets + Gemini Chat, and Pinned Household Action Board).
+  • ~/Documents/GitRepos/monarch_app/frontend/src/components/Header.tsx — Displays the active user badge, a "Switch Partner View" toggle in local preview mode, the "Refresh Monarch Data" cache reset button, and the "Household Context &
+  Presets" trigger.
+  • ~/Documents/GitRepos/monarch_app/frontend/src/components/ThreadSidebar.tsx — Shared check-in thread list showing which spouse started each thread and message counts.
+  • ~/Documents/GitRepos/monarch_app/frontend/src/components/ChatWorkspace.tsx — Renders the 4 one-click preset buttons (Weekly Pace Check, Overspent Categories & Drivers, Unusual / One-Off Transactions, Monthly Rollup & Action Items),
+  message feed with speaker attribution and MCP tool-call badges (live vs cached), and one-click "Pin to Action Board" buttons.
+  • ~/Documents/GitRepos/monarch_app/frontend/src/components/PinnedBoard.tsx — Shared household action board with open/completed checkboxes and attribution for who pinned and who completed each item.
+  • ~/Documents/GitRepos/monarch_app/frontend/src/components/HouseholdContextModal.tsx — Modal allowing either spouse to edit the shared Household Financial Context system prompt and customize the 4 preset buttons.
+  • ~/Documents/GitRepos/monarch_app/frontend/src/lib/auth.ts, ~/Documents/GitRepos/monarch_app/frontend/src/app/api/auth/[...nextauth]/route.ts, and ~/Documents/GitRepos/monarch_app/frontend/src/lib/api.ts — NextAuth Google OAuth
+  configuration with email allowlist enforcement and typed FastAPI client functions.
+  ──────
+  ### How to Run & Test Locally
+
+  1. Copy the environment template:
+    cd /home/user/Documents/GitRepos/monarch_app
+    cp .env.example .env
+  (Note: Even before adding your GEMINI_API_KEY or MONARCH_SESSION_TOKEN, the app works out-of-the-box in local preview mode using built-in sample Monarch data and a "Switch Partner View" button in the header so you can test the two-
+  spouse workflow immediately.)
+  2. Start the backend & run tests:
+    cd /home/user/Documents/GitRepos/monarch_app/backend
+    python3 -m venv .venv && source .venv/bin/activate
+    pip install -r requirements.txt
+    pytest
+    uvicorn app.main:app --reload --port 8000
+
+  3. Start the frontend:
+    cd /home/user/Documents/GitRepos/monarch_app/frontend
+    npm install
+    npm run dev
+  Then open http://localhost:3000
+
