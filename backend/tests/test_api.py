@@ -231,6 +231,8 @@ def test_plaid_link_token_days_requested_and_https_guard(monkeypatch) -> None:
     assert captured[-1][0] == "/link/token/create"
     assert captured[-1][1]["transactions"] == {"days_requested": 730}
     assert captured[-1][1]["redirect_uri"] == "https://budget.example.com/plaid-oauth"
+    sent_uid = captured[-1][1]["user"]["client_user_id"]
+    assert sent_uid.startswith("hh-") and "@" not in sent_uid
 
     # 3. Verify /api/plaid/status exposes configuration readiness
     status_res = client.get("/api/plaid/status", headers=HEADERS_MATT)

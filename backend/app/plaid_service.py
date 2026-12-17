@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -280,9 +281,18 @@ class PlaidService:
                 "(e.g., https://budget.yourdomain.com/plaid-oauth)."
             )
 
+        # Plaid rejects PII (like raw email addresses) in user.client_user_id;
+        # derive a deterministic, opaque identifier from the normalized email.
+        normalized_email = (user_email or "").strip().lower()
+        client_user_id = (
+            f"hh-{hashlib.sha256(normalized_email.encode('utf-8')).hexdigest()}"
+            if normalized_email
+            else "household-partner"
+        )
+
         payload: Dict[str, Any] = {
             "user": {
-                "client_user_id": user_email or "household-partner",
+                "client_user_id": client_user_id,
             },
             "client_name": "Household Budget Analyst",
             "country_codes": settings.plaid_country_codes,
