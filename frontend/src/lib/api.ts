@@ -456,7 +456,7 @@ export async function createCategory(
     headers: buildHeaders(user),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 

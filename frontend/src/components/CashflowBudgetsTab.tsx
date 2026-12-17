@@ -6,6 +6,7 @@ import {
   CashflowAndBudgetSummary,
   PlaidAccount,
 } from "@/lib/api";
+import { AddCategoryModal } from "@/components/AddCategoryModal";
 
 interface CashflowBudgetsTabProps {
   cashflow: CashflowAndBudgetSummary | null;
@@ -31,9 +32,7 @@ export function CashflowBudgetsTab({
 }: CashflowBudgetsTabProps) {
   const [editingCatName, setEditingCatName] = useState<string | null>(null);
   const [budgetDraft, setBudgetDraft] = useState<string>("");
-  const [newCatName, setNewCatName] = useState("");
-  const [newCatGroup, setNewCatGroup] = useState("Flexible");
-  const [newCatBudget, setNewCatBudget] = useState("200");
+  const [showAddModal, setShowAddModal] = useState(false);
 
   if (!cashflow) {
     return (
@@ -42,17 +41,6 @@ export function CashflowBudgetsTab({
       </main>
     );
   }
-
-  const handleAddCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCatName.trim()) return;
-    await onCreateCategory({
-      name: newCatName.trim(),
-      group_name: newCatGroup,
-      monthly_budget: parseFloat(newCatBudget) || 0,
-    });
-    setNewCatName("");
-  };
 
   return (
     <main className="flex-1 flex flex-col min-w-0 bg-slate-50 overflow-y-auto p-4 sm:p-6 space-y-6">
@@ -144,40 +132,13 @@ export function CashflowBudgetsTab({
             </p>
           </div>
 
-          <form
-            onSubmit={handleAddCategory}
-            className="flex flex-wrap items-center gap-2"
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="min-h-[42px] text-sm px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold shrink-0 self-start lg:self-auto"
           >
-            <input
-              type="text"
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
-              placeholder="New category name..."
-              className="min-h-[42px] text-sm bg-white border-2 border-slate-300 rounded-xl px-3 py-2 text-slate-900"
-            />
-            <select
-              value={newCatGroup}
-              onChange={(e) => setNewCatGroup(e.target.value)}
-              className="min-h-[42px] text-sm bg-white border-2 border-slate-300 rounded-xl px-3 py-2 text-slate-900 font-medium"
-            >
-              <option value="Flexible">Flexible</option>
-              <option value="Fixed">Fixed</option>
-              <option value="One-Off Goal">One-Off Goal</option>
-            </select>
-            <input
-              type="number"
-              value={newCatBudget}
-              onChange={(e) => setNewCatBudget(e.target.value)}
-              placeholder="Budget $"
-              className="min-h-[42px] text-sm bg-white border-2 border-slate-300 rounded-xl px-3 py-2 text-slate-900 w-28"
-            />
-            <button
-              type="submit"
-              className="min-h-[42px] text-sm px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold"
-            >
-              + Add Category
-            </button>
-          </form>
+            + Add Category
+          </button>
         </div>
 
         {/* MOBILE CARD VIEW (< md) */}
@@ -363,6 +324,14 @@ export function CashflowBudgetsTab({
           </table>
         </div>
       </div>
+
+      {showAddModal && (
+        <AddCategoryModal
+          existingNames={categories.map((c) => c.name)}
+          onClose={() => setShowAddModal(false)}
+          onCreate={onCreateCategory}
+        />
+      )}
     </main>
   );
 }
