@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -6,6 +8,50 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import BudgetCategory, MerchantRule, PlaidAccount, SessionLocal, Transaction
 from app.plaid_service import plaid_service
+
+logger = logging.getLogger(__name__)
+
+GEMINI_REQUEST_TIMEOUT_SECONDS = 60
+
+
+class GeminiServiceError(Exception):
+    """Structured error raised when a Gemini API call fails."""
+
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def _format_gemini_api_error(exc: Exception, model_name: str) -> GeminiServiceError:
+    status_code = getattr(exc, "code", None)
+    raw_message = getattr(exc, "message", None) or str(exc) or "Unknown Gemini API error."
+    lowered = raw_message.lower()
+
+    if status_code in (401, 403) or "api key" in lowered or "permission denied" in lowered:
+        return GeminiServiceError(
+            "Gemini authentication failed. Check that GEMINI_API_KEY is valid and has access to the Gemini API.",
+            status_code=502,
+        )
+    if status_code == 404 or "not found" in lowered or "is not supported" in lowered:
+        return GeminiServiceError(
+            f'Gemini model "{model_name}" was not found or is not supported. Update GEMINI_MODEL in .env and restart the backend.',
+            status_code=400,
+        )
+    if status_code == 429 or "quota" in lowered or "rate limit" in lowered or "resource exhausted" in lowered:
+        return GeminiServiceError(
+            "Gemini rate limit or quota exceeded. Please wait a moment and try again.",
+            status_code=429,
+        )
+    if status_code == 400:
+        return GeminiServiceError(
+            f"Gemini rejected the request: {raw_message}",
+            status_code=400,
+        )
+    return GeminiServiceError(
+        f"Gemini API error ({status_code or 'upstream'}): {raw_message}",
+        status_code=502,
+    )
 
 
 class GeminiBudgetAnalyst:
@@ -340,9 +386,15 @@ class GeminiBudgetAnalyst:
                 )
 
             from google import genai
+            from google.genai import errors as genai_errors
             from google.genai import types
 
-            client = genai.Client(api_key=settings.gemini_api_key)
+            client = genai.Client(
+                api_key=settings.gemini_api_key,
+                http_options=types.HttpOptions(
+                    timeout=GEMINI_REQUEST_TIMEOUT_SECONDS * 1000
+                ),
+            )
             tool_decls = self.get_tool_declarations()
             gemini_tools = [types.Tool(function_declarations=tool_decls)]
 
@@ -377,11 +429,45 @@ class GeminiBudgetAnalyst:
             invoked_tools: List[str] = []
 
             for _ in range(5):
-                response = client.models.generate_content(
-                    model=settings.gemini_model,
-                    contents=contents,
-                    config=config,
-                )
+                try:
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            client.models.generate_content,
+                            model=settings.gemini_model,
+                            contents=contents,
+                            config=config,
+                        ),
+                        timeout=GEMINI_REQUEST_TIMEOUT_SECONDS + 5,
+                    )
+                except asyncio.TimeoutError as exc:
+                    logger.warning(
+                        "Gemini request timed out after %ss (model=%s)",
+                        GEMINI_REQUEST_TIMEOUT_SECONDS,
+                        settings.gemini_model,
+                    )
+                    raise GeminiServiceError(
+                        f"Gemini timed out after {GEMINI_REQUEST_TIMEOUT_SECONDS}s while waiting for model \"{settings.gemini_model}\". Please try again.",
+                        status_code=504,
+                    ) from exc
+                except genai_errors.APIError as exc:
+                    logger.error(
+                        "Gemini APIError (code=%s, model=%s): %s",
+                        getattr(exc, "code", None),
+                        settings.gemini_model,
+                        getattr(exc, "message", None) or str(exc),
+                    )
+                    raise _format_gemini_api_error(exc, settings.gemini_model) from exc
+                except GeminiServiceError:
+                    raise
+                except Exception as exc:
+                    logger.exception(
+                        "Unexpected error calling Gemini (model=%s)",
+                        settings.gemini_model,
+                    )
+                    raise GeminiServiceError(
+                        f"Failed to call Gemini ({type(exc).__name__}): {exc}",
+                        status_code=502,
+                    ) from exc
 
                 function_calls = getattr(response, "function_calls", None)
                 if not function_calls:

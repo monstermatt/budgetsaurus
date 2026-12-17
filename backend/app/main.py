@@ -30,7 +30,7 @@ from app.database import (
     get_db,
     init_db,
 )
-from app.gemini_service import gemini_analyst
+from app.gemini_service import GeminiServiceError, gemini_analyst
 from app.plaid_service import plaid_service
 from app.schemas import (
     BudgetCategoryCreateRequest,
@@ -850,25 +850,34 @@ async def post_message_to_thread(
         for m in thread.messages
     ]
 
+    prompt_text = payload.prompt.strip()
+    try:
+        reply_markdown, invoked_tools = await gemini_analyst.generate_analysis(
+            prompt=prompt_text,
+            household_context=household_context,
+            thread_history=history,
+            current_user_name=user_name,
+            db=db,
+        )
+    except GeminiServiceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Unexpected error while handling chat message in thread %s", thread.id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected error while generating Gemini analysis. Check backend logs for details.",
+        ) from exc
+
     user_msg = Message(
         thread_id=thread.id,
         role="user",
         author_name=user_name,
         author_email=user_email,
-        content_markdown=payload.prompt.strip(),
+        content_markdown=prompt_text,
         tool_calls_json="[]",
     )
-    db.add(user_msg)
-    db.flush()
-
-    reply_markdown, invoked_tools = await gemini_analyst.generate_analysis(
-        prompt=payload.prompt.strip(),
-        household_context=household_context,
-        thread_history=history,
-        current_user_name=user_name,
-        db=db,
-    )
-
     assistant_msg = Message(
         thread_id=thread.id,
         role="assistant",
@@ -877,6 +886,7 @@ async def post_message_to_thread(
         content_markdown=reply_markdown,
         tool_calls_json=json.dumps(invoked_tools),
     )
+    db.add(user_msg)
     db.add(assistant_msg)
     thread.updated_at = datetime.now(timezone.utc)
     db.commit()

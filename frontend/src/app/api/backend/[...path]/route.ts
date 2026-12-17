@@ -48,12 +48,38 @@ async function proxyToFastAPI(
   const hasBody = !["GET", "HEAD"].includes(method);
   const bodyText = hasBody ? await req.text() : undefined;
 
-  const upstreamRes = await fetch(targetUrl, {
-    method,
-    headers,
-    body: bodyText && bodyText.length > 0 ? bodyText : undefined,
-    cache: "no-store",
-  });
+  const isLongRunning =
+    joinedPath.endsWith("/messages") || joinedPath.includes("/plaid/");
+  const timeoutMs = isLongRunning ? 120_000 : 30_000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  let upstreamRes: Response;
+  try {
+    upstreamRes = await fetch(targetUrl, {
+      method,
+      headers,
+      body: bodyText && bodyText.length > 0 ? bodyText : undefined,
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
+    console.error(
+      `Backend proxy ${isAbort ? "timeout" : "error"} for ${method} /api/${joinedPath}:`,
+      err
+    );
+    return NextResponse.json(
+      {
+        detail: isAbort
+          ? `Backend request timed out after ${timeoutMs / 1000}s.`
+          : "Unable to reach the backend API. Make sure the backend service is running.",
+      },
+      { status: isAbort ? 504 : 502 }
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (upstreamRes.status === 204) {
     return new NextResponse(null, { status: 204 });

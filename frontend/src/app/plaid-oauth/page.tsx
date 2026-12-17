@@ -15,6 +15,10 @@ export default function PlaidOAuthPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
   const startedRef = useRef(false);
+  const plaidHandlerRef = useRef<{
+    open: () => void;
+    destroy?: () => void;
+  } | null>(null);
   const [statusText, setStatusText] = useState(
     "Completing your bank OAuth connection with Plaid..."
   );
@@ -73,6 +77,17 @@ export default function PlaidOAuthPage() {
         const linkMode = savedSession.mode || "create";
         const itemDbId = savedSession.item_db_id ?? null;
 
+        const destroyHandler = () => {
+          const existing = plaidHandlerRef.current;
+          plaidHandlerRef.current = null;
+          try {
+            existing?.destroy?.();
+          } catch (err) {
+            console.warn("Failed to destroy Plaid Link handler:", err);
+          }
+        };
+
+        destroyHandler();
         const handler = window.Plaid.create({
           token: savedSession.link_token,
           receivedRedirectUri: window.location.href,
@@ -100,11 +115,14 @@ export default function PlaidOAuthPage() {
                   (err as Error).message
                 }`
               );
+            } finally {
+              destroyHandler();
             }
           },
           onExit: (err) => {
             window.sessionStorage.removeItem("plaid_link_token");
             window.sessionStorage.removeItem("plaid_link_session");
+            destroyHandler();
             if (err) {
               setErrorText(
                 err.display_message ||
@@ -117,6 +135,7 @@ export default function PlaidOAuthPage() {
             }
           },
         });
+        plaidHandlerRef.current = handler;
         handler.open();
       }
     }
@@ -125,6 +144,18 @@ export default function PlaidOAuthPage() {
       setErrorText(`OAuth completion error: ${(err as Error).message}`);
     });
   }, [router, session, status]);
+
+  useEffect(() => {
+    return () => {
+      const existing = plaidHandlerRef.current;
+      plaidHandlerRef.current = null;
+      try {
+        existing?.destroy?.();
+      } catch {
+        // Ignore cleanup errors on unmount
+      }
+    };
+  }, []);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">

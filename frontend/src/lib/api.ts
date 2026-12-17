@@ -198,7 +198,7 @@ export async function fetchHouseholdSettings(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -211,7 +211,7 @@ export async function saveHouseholdSettings(
     headers: buildHeaders(user),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -329,7 +329,7 @@ export async function seedPlaidSandbox(
     method: "POST",
     headers: buildHeaders(user),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -345,7 +345,7 @@ export async function purgeDemoPlaidData(
     method: "POST",
     headers: buildHeaders(user),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -356,7 +356,7 @@ export async function fetchPlaidItems(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -373,7 +373,7 @@ export async function deletePlaidItem(
     method: "DELETE",
     headers: buildHeaders(user),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -384,7 +384,7 @@ export async function fetchPlaidAccounts(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -407,7 +407,7 @@ export async function fetchTransactions(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -426,7 +426,7 @@ export async function updateTransaction(
     headers: buildHeaders(user),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -437,7 +437,7 @@ export async function fetchCategories(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -470,7 +470,7 @@ export async function updateCategoryBudget(
     headers: buildHeaders(user),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -481,7 +481,7 @@ export async function fetchMerchantRules(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -498,7 +498,7 @@ export async function createMerchantRule(
     headers: buildHeaders(user),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -510,7 +510,7 @@ export async function deleteMerchantRule(
     method: "DELETE",
     headers: buildHeaders(user),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
 }
 
 export async function fetchCashflowSummary(
@@ -522,7 +522,7 @@ export async function fetchCashflowSummary(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -533,7 +533,7 @@ export async function fetchThreads(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -546,7 +546,7 @@ export async function createThread(
     headers: buildHeaders(user),
     body: JSON.stringify({ title }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -558,7 +558,7 @@ export async function fetchThreadDetail(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -576,7 +576,7 @@ export async function sendThreadMessage(
     headers: buildHeaders(user),
     body: JSON.stringify({ prompt, preset_id: presetId }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -587,7 +587,7 @@ export async function fetchPinnedItems(
     headers: buildHeaders(user),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -600,7 +600,7 @@ export async function createPinnedItem(
     headers: buildHeaders(user),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -614,7 +614,7 @@ export async function togglePinnedItemStatus(
     headers: buildHeaders(user),
     body: JSON.stringify({ status }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
   return res.json();
 }
 
@@ -626,5 +626,5 @@ export async function deletePinnedItem(
     method: "DELETE",
     headers: buildHeaders(user),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractErrorMessage(res));
 }

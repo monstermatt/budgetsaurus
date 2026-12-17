@@ -78,7 +78,7 @@ declare global {
           } | null,
           metadata?: unknown
         ) => void;
-      }) => { open: () => void };
+      }) => { open: () => void; destroy?: () => void };
     };
   }
 }
@@ -141,9 +141,38 @@ export default function HomePage() {
   const [showContextModal, setShowContextModal] = useState(false);
   const [showBanksModal, setShowBanksModal] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [bannerNoticeType, setBannerNoticeType] = useState<
+    "success" | "error" | "info"
+  >("success");
+  const bannerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const plaidHandlerRef = useRef<{
+    open: () => void;
+    destroy?: () => void;
+  } | null>(null);
   const [modalFeedback, setModalFeedback] = useState<ModalFeedback | null>(
     null
   );
+
+  const destroyPlaidHandler = useCallback(() => {
+    const existing = plaidHandlerRef.current;
+    plaidHandlerRef.current = null;
+    if (existing?.destroy) {
+      try {
+        existing.destroy();
+      } catch (err) {
+        console.warn("Failed to destroy Plaid Link handler:", err);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      destroyPlaidHandler();
+      if (bannerTimeoutRef.current) {
+        clearTimeout(bannerTimeoutRef.current);
+      }
+    };
+  }, [destroyPlaidHandler]);
 
   useEffect(() => {
     if (status === "unauthenticated" && !isDevBypass) {
@@ -173,14 +202,21 @@ export default function HomePage() {
     );
   };
 
-  const showNotice = (
-    msg: string,
-    type: "success" | "error" | "info" = "success"
-  ) => {
-    setBannerNotice(msg);
-    setModalFeedback({ type, text: msg });
-    setTimeout(() => setBannerNotice(null), 7000);
-  };
+  const showNotice = useCallback(
+    (msg: string, type: "success" | "error" | "info" = "success") => {
+      if (bannerTimeoutRef.current) {
+        clearTimeout(bannerTimeoutRef.current);
+      }
+      setBannerNoticeType(type);
+      setBannerNotice(msg);
+      setModalFeedback({ type, text: msg });
+      bannerTimeoutRef.current = setTimeout(() => {
+        setBannerNotice(null);
+        bannerTimeoutRef.current = null;
+      }, type === "error" ? 10000 : 7000);
+    },
+    []
+  );
 
   const refreshInFlightRef = useRef(false);
 
@@ -242,8 +278,11 @@ export default function HomePage() {
       }
     } catch (err) {
       console.error("Failed to load household workspace:", err);
+      const message =
+        err instanceof Error ? err.message : "Failed to load household workspace.";
+      showNotice(`Failed to load workspace: ${message}`, "error");
     }
-  }, [activeUser, refreshFinancialData]);
+  }, [activeUser, refreshFinancialData, showNotice]);
 
   useEffect(() => {
     if (status === "loading") return;
@@ -255,15 +294,31 @@ export default function HomePage() {
   }, [status, isDevBypass, activeUser.email, loadWorkspace]);
 
   const handleSelectThread = async (threadId: number) => {
-    const detail = await fetchThreadDetail(activeUser, threadId);
-    setActiveThread(detail);
+    try {
+      const detail = await fetchThreadDetail(activeUser, threadId);
+      setActiveThread(detail);
+    } catch (err) {
+      console.error("Failed to load thread:", err);
+      showNotice(
+        `Failed to load conversation: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleCreateThread = async (title: string) => {
-    const created = await createThread(activeUser, title);
-    const updatedList = await fetchThreads(activeUser);
-    setThreads(updatedList);
-    setActiveThread(created);
+    try {
+      const created = await createThread(activeUser, title);
+      const updatedList = await fetchThreads(activeUser);
+      setThreads(updatedList);
+      setActiveThread(created);
+    } catch (err) {
+      console.error("Failed to create thread:", err);
+      showNotice(
+        `Failed to create conversation: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleSendMessage = async (prompt: string, presetId?: string) => {
@@ -289,45 +344,82 @@ export default function HomePage() {
       ]);
       setActiveThread(updatedDetail);
       setThreads(updatedThreads);
+    } catch (err) {
+      console.error("Failed to send Gemini message:", err);
+      const message =
+        err instanceof Error ? err.message : "Failed to run Gemini query.";
+      showNotice(`Gemini error: ${message}`, "error");
     } finally {
       setSending(false);
     }
   };
 
   const handlePinInsight = async (message: ChatMessage) => {
-    const firstLine =
-      message.content_markdown
-        .split("\n")
-        .map((l) => l.replace(/^[#*>\-\d.]+\s*/, "").trim())
-        .find((l) => l.length > 10) || "Pinned Gemini Budget Insight";
+    try {
+      const firstLine =
+        message.content_markdown
+          .split("\n")
+          .map((l) => l.replace(/^[#*>\-\d.]+\s*/, "").trim())
+          .find((l) => l.length > 10) || "Pinned Gemini Budget Insight";
 
-    await createPinnedItem(activeUser, {
-      title: firstLine.slice(0, 140),
-      notes: `From ${message.author_name} in "${
-        activeThread?.title || "Check-In"
-      }"`,
-      source_message_id: message.id,
-    });
-    setPins(await fetchPinnedItems(activeUser));
-    showNotice("Pinned insight to the shared Household Action Board.");
+      await createPinnedItem(activeUser, {
+        title: firstLine.slice(0, 140),
+        notes: `From ${message.author_name} in "${
+          activeThread?.title || "Check-In"
+        }"`,
+        source_message_id: message.id,
+      });
+      setPins(await fetchPinnedItems(activeUser));
+      showNotice("Pinned insight to the shared Household Action Board.");
+    } catch (err) {
+      console.error("Failed to pin insight:", err);
+      showNotice(
+        `Failed to pin insight: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleCreatePin = async (title: string, notes: string) => {
-    await createPinnedItem(activeUser, { title, notes });
-    setPins(await fetchPinnedItems(activeUser));
+    try {
+      await createPinnedItem(activeUser, { title, notes });
+      setPins(await fetchPinnedItems(activeUser));
+    } catch (err) {
+      console.error("Failed to create pinned item:", err);
+      showNotice(
+        `Failed to add action item: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleTogglePin = async (
     pinId: number,
     nextStatus: "open" | "done"
   ) => {
-    await togglePinnedItemStatus(activeUser, pinId, nextStatus);
-    setPins(await fetchPinnedItems(activeUser));
+    try {
+      await togglePinnedItemStatus(activeUser, pinId, nextStatus);
+      setPins(await fetchPinnedItems(activeUser));
+    } catch (err) {
+      console.error("Failed to update pinned item:", err);
+      showNotice(
+        `Failed to update action item: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleDeletePin = async (pinId: number) => {
-    await deletePinnedItem(activeUser, pinId);
-    setPins(await fetchPinnedItems(activeUser));
+    try {
+      await deletePinnedItem(activeUser, pinId);
+      setPins(await fetchPinnedItems(activeUser));
+    } catch (err) {
+      console.error("Failed to delete pinned item:", err);
+      showNotice(
+        `Failed to delete action item: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleSyncPlaid = async () => {
@@ -409,6 +501,7 @@ export default function HomePage() {
       }
 
       if (window.Plaid) {
+        destroyPlaidHandler();
         const handler = window.Plaid.create({
           token: tokenRes.link_token,
           onSuccess: async (public_token, metadata) => {
@@ -450,11 +543,14 @@ export default function HomePage() {
                 `Bank authorized, but token exchange/sync failed: ${(err as Error).message}`,
                 "error"
               );
+            } finally {
+              destroyPlaidHandler();
             }
           },
           onExit: (err) => {
             window.sessionStorage.removeItem("plaid_link_token");
             window.sessionStorage.removeItem("plaid_link_session");
+            destroyPlaidHandler();
             if (err) {
               const reason =
                 err.display_message ||
@@ -465,6 +561,7 @@ export default function HomePage() {
             }
           },
         });
+        plaidHandlerRef.current = handler;
         handler.open();
       }
     } catch (err) {
@@ -477,27 +574,48 @@ export default function HomePage() {
   };
 
   const handleUnlinkBank = async (itemDbId: number) => {
-    const res = await deletePlaidItem(activeUser, itemDbId);
-    await refreshFinancialData();
-    showNotice(
-      `Unlinked ${res.institution_name} and removed ${res.transactions_removed} transactions.`
-    );
+    try {
+      const res = await deletePlaidItem(activeUser, itemDbId);
+      await refreshFinancialData();
+      showNotice(
+        `Unlinked ${res.institution_name} and removed ${res.transactions_removed} transactions.`
+      );
+    } catch (err) {
+      console.error("Failed to unlink bank:", err);
+      showNotice(`Failed to unlink bank: ${(err as Error).message}`, "error");
+    }
   };
 
   const handlePurgeDemoData = async () => {
-    const res = await purgeDemoPlaidData(activeUser);
-    await refreshFinancialData();
-    showNotice(
-      `Purged sample data (${res.items_removed} demo institution, ${res.transactions_removed} sample transactions removed).`
-    );
+    try {
+      const res = await purgeDemoPlaidData(activeUser);
+      await refreshFinancialData();
+      showNotice(
+        `Purged sample data (${res.items_removed} demo institution, ${res.transactions_removed} sample transactions removed).`
+      );
+    } catch (err) {
+      console.error("Failed to purge demo data:", err);
+      showNotice(
+        `Failed to purge sample data: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleSeedDemoData = async () => {
-    const seeded = await seedPlaidSandbox(activeUser);
-    await refreshFinancialData();
-    showNotice(
-      `Loaded ${seeded.institution_name} (${seeded.transactions_seeded} transactions).`
-    );
+    try {
+      const seeded = await seedPlaidSandbox(activeUser);
+      await refreshFinancialData();
+      showNotice(
+        `Loaded ${seeded.institution_name} (${seeded.transactions_seeded} transactions).`
+      );
+    } catch (err) {
+      console.error("Failed to load sample data:", err);
+      showNotice(
+        `Failed to load sample data: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleUpdateTransaction = async (
@@ -509,11 +627,19 @@ export default function HomePage() {
       create_rule_for_merchant?: boolean;
     }
   ) => {
-    const updated = await updateTransaction(activeUser, txnId, payload);
-    await refreshFinancialData();
-    if (payload.create_rule_for_merchant) {
+    try {
+      const updated = await updateTransaction(activeUser, txnId, payload);
+      await refreshFinancialData();
+      if (payload.create_rule_for_merchant) {
+        showNotice(
+          `Saved rule: Always categorize "${updated.merchant_name}" as "${updated.category}".`
+        );
+      }
+    } catch (err) {
+      console.error("Failed to update transaction:", err);
       showNotice(
-        `Saved rule: Always categorize "${updated.merchant_name}" as "${updated.category}".`
+        `Failed to update transaction: ${(err as Error).message}`,
+        "error"
       );
     }
   };
@@ -522,31 +648,49 @@ export default function HomePage() {
     merchantPattern: string,
     categoryName: string
   ) => {
-    await createMerchantRule(activeUser, {
-      merchant_pattern: merchantPattern,
-      category_name: categoryName,
-      apply_to_existing: true,
-    });
-    await refreshFinancialData();
-    showNotice(
-      `Created rule "${merchantPattern}" -> ${categoryName} and applied to matching transactions.`
-    );
+    try {
+      await createMerchantRule(activeUser, {
+        merchant_pattern: merchantPattern,
+        category_name: categoryName,
+        apply_to_existing: true,
+      });
+      await refreshFinancialData();
+      showNotice(
+        `Created rule "${merchantPattern}" -> ${categoryName} and applied to matching transactions.`
+      );
+    } catch (err) {
+      console.error("Failed to create rule:", err);
+      showNotice(`Failed to create rule: ${(err as Error).message}`, "error");
+    }
   };
 
   const handleDeleteRule = async (ruleId: number) => {
-    await deleteMerchantRule(activeUser, ruleId);
-    setRules(await fetchMerchantRules(activeUser));
+    try {
+      await deleteMerchantRule(activeUser, ruleId);
+      setRules(await fetchMerchantRules(activeUser));
+    } catch (err) {
+      console.error("Failed to delete rule:", err);
+      showNotice(`Failed to delete rule: ${(err as Error).message}`, "error");
+    }
   };
 
   const handleUpdateCategoryBudget = async (
     categoryId: number,
     monthlyBudget: number
   ) => {
-    await updateCategoryBudget(activeUser, categoryId, {
-      monthly_budget: monthlyBudget,
-    });
-    await refreshFinancialData();
-    showNotice("Updated monthly category budget target.");
+    try {
+      await updateCategoryBudget(activeUser, categoryId, {
+        monthly_budget: monthlyBudget,
+      });
+      await refreshFinancialData();
+      showNotice("Updated monthly category budget target.");
+    } catch (err) {
+      console.error("Failed to update category budget:", err);
+      showNotice(
+        `Failed to update category budget: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   const handleCreateCategory = async (payload: {
@@ -554,18 +698,35 @@ export default function HomePage() {
     group_name: string;
     monthly_budget: number;
   }) => {
-    await createCategory(activeUser, payload);
-    await refreshFinancialData();
-    showNotice(`Created household budget category "${payload.name}".`);
+    try {
+      await createCategory(activeUser, payload);
+      await refreshFinancialData();
+      showNotice(`Created household budget category "${payload.name}".`);
+    } catch (err) {
+      console.error("Failed to create category:", err);
+      showNotice(
+        `Failed to create category: ${(err as Error).message}`,
+        "error"
+      );
+      throw err;
+    }
   };
 
   const handleSaveSettings = async (payload: {
     context_prompt: string;
     presets: PresetButton[];
   }) => {
-    const updated = await saveHouseholdSettings(activeUser, payload);
-    setSettings(updated);
-    showNotice("Updated shared Household Financial Context & Presets.");
+    try {
+      const updated = await saveHouseholdSettings(activeUser, payload);
+      setSettings(updated);
+      showNotice("Updated shared Household Financial Context & Presets.");
+    } catch (err) {
+      console.error("Failed to save settings:", err);
+      showNotice(
+        `Failed to save household settings: ${(err as Error).message}`,
+        "error"
+      );
+    }
   };
 
   if (status === "loading" || (status === "unauthenticated" && !isDevBypass)) {
@@ -607,8 +768,14 @@ export default function HomePage() {
 
       {bannerNotice && (
         <div
-          role="status"
-          className="bg-emerald-100 border-b-2 border-emerald-500 text-emerald-950 text-sm font-bold px-4 py-2.5 text-center"
+          role={bannerNoticeType === "error" ? "alert" : "status"}
+          className={`border-b-2 text-sm font-bold px-4 py-2.5 text-center ${
+            bannerNoticeType === "error"
+              ? "bg-rose-100 border-rose-500 text-rose-950"
+              : bannerNoticeType === "info"
+              ? "bg-sky-100 border-sky-500 text-sky-950"
+              : "bg-emerald-100 border-emerald-500 text-emerald-950"
+          }`}
         >
           {bannerNotice}
         </div>
